@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Isla Bayanihan</string>
+    <string name="desc_world_canvas">Isla Bayanihan 3D diorama world</string>
+    <string name="desc_minimap">Orbiting barangay mini-planet radar</string>
+    <string name="desc_audio_toggle">Toggle sound effects</string>
+    <string name="desc_joystick">Virtual movement joystick</string>
+    <string name="desc_interact_button">Interact with nearby villagers or items</string>
+    <string name="desc_quest_toggle">Toggle starter quest panel</string>
+    <string name="desc_fish_journal">Open fish collection and bag</string>
+    <string name="desc_creator_preview">Live character preview, drag to spin</string>
+    <string name="desc_reset_game">Reset saved progress</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "Isla Bayanihan",
+  "description": "A cozy 3D low-poly social game prototype inspired by Filipino barangay life, featuring a jeepney intro, expressive animal villagers, gathering, and real-time Bayanihan world feedback.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
