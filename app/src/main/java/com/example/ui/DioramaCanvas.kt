@@ -46,22 +46,20 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.game.GamePhase
 import com.example.game.GameUiState
 import com.example.game.NpcEntity
 import com.example.game.NpcId
 import com.example.game.QuestBadge
-import com.example.gl.GLTextureView
-import com.example.gl.IslaRenderer
 import com.example.gl.ProjectionSnapshot
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.IslaColors
 import com.example.ui.theme.JakartaFontFamily
+import com.example.vulkan.NativeVulkan
+import com.example.vulkan.VulkanProjection
+import com.example.vulkan.VulkanSceneMapper
+import com.example.vulkan.VulkanSurfaceView
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -78,7 +76,7 @@ private fun Modifier.centeredAbove(screenX: Float, screenY: Float, gap: Dp = 0.d
     }
 
 /**
- * Full-bleed native OpenGL ES 2.0 3D miniature diorama surface with soft tilt-shift
+ * Full-bleed native C++17 / Vulkan 1.1 3D miniature diorama surface with soft tilt-shift
  * framing and projected floating Compose world tags & fishing line overlay.
  */
 @Composable
@@ -97,26 +95,9 @@ fun DioramaWorld(
     var projections by remember { mutableStateOf(ProjectionSnapshot()) }
     val latestOnMetrics by rememberUpdatedState(onGraphicsMetrics)
     val latestRenderStateProvider by rememberUpdatedState(renderStateProvider)
-
-    val renderer = remember {
-        IslaRenderer(
-            onProjections = { snapshot ->
-                if (projectionPending.compareAndSet(false, true)) {
-                    mainHandler.post {
-                        projectionPending.set(false)
-                        projections = snapshot
-                    }
-                }
-            },
-            onGraphicsMetrics = { fps, scalePct ->
-                mainHandler.post {
-                    latestOnMetrics(fps, scalePct)
-                }
-            },
-            renderStateProvider = { latestRenderStateProvider?.invoke() ?: state },
-        )
-    }
-    renderer.latestState = state
+    val latestState = rememberUpdatedState(state)
+    val mapper = remember { VulkanSceneMapper() }
+    val viewportHolder = remember { DioramaViewportHolder() }
 
     val targetSky = when {
         state.phase == GamePhase.INTRO || state.phase == GamePhase.CREATOR -> state.theme.skyColor
@@ -125,37 +106,96 @@ fun DioramaWorld(
         else -> state.theme.skyColor
     }
 
-    var glViewRef by remember { mutableStateOf<GLTextureView?>(null) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> glViewRef?.onResume()
-                Lifecycle.Event.ON_PAUSE -> glViewRef?.onPause()
-                else -> Unit
+    // Feeder thread: stages world/frame packets into the native Vulkan engine and computes
+    // the 2D label projections with the same camera math as the renderer.
+    DisposableEffect(Unit) {
+        val disposed = AtomicBoolean(false)
+        val feeder = Thread {
+            val metrics = FloatArray(5)
+            var lastWorldKey: com.example.game.BarangayKey? = null
+            var tick = 0
+            while (!disposed.get()) {
+                try {
+                    if (NativeVulkan.available) {
+                        val s = latestRenderStateProvider?.invoke() ?: latestState.value
+                        val key = s.world?.key
+                        if (tick == 0 || (key != null && key != lastWorldKey)) {
+                            lastWorldKey = key
+                            NativeVulkan.setWorld(mapper.packWorld(s))
+                        }
+                        NativeVulkan.setFrame(mapper.packFrame(s))
+                        val vw = viewportHolder.width
+                        val vh = viewportHolder.height
+                        if (tick % 2 == 0 && vw > 0 && vh > 0) {
+                            val snapshot = mapper.projections(s, vw, vh, s.elapsedTime)
+                            if (snapshot != null && projectionPending.compareAndSet(false, true)) {
+                                mainHandler.post {
+                                    projectionPending.set(false)
+                                    projections = snapshot
+                                }
+                            }
+                        }
+                        if (tick % 24 == 0) {
+                            NativeVulkan.getMetrics(metrics)
+                            val fps = metrics[0]
+                            if (fps > 1f) {
+                                val fpsInt = fps.roundToInt()
+                                mainHandler.post {
+                                    latestOnMetrics(fpsInt, 100)
+                                }
+                            }
+                        }
+                    }
+                    Thread.sleep(8L)
+                } catch (_: InterruptedException) {
+                    break
+                } catch (_: Throwable) {
+                    try {
+                        Thread.sleep(32L)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                }
+                tick++
             }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
+        feeder.name = "VulkanFeeder"
+        feeder.isDaemon = true
+        feeder.start()
         onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            glViewRef?.onPause()
+            disposed.set(true)
+            feeder.interrupt()
+            try {
+                feeder.join(150)
+            } catch (_: InterruptedException) {
+            }
             mainHandler.removeCallbacksAndMessages(null)
+            projectionPending.set(true.toBoolean()) // reset guard
             projectionPending.set(false)
         }
     }
 
+    var vulkanViewRef by remember { mutableStateOf<VulkanSurfaceView?>(null) }
+
     Box(modifier = modifier.fillMaxSize()) {
-        // Real 3D OpenGL ES 2.0 Miniature World hosted on Compose-friendly GLTextureView
+        // Real 3D native Vulkan 1.1 Miniature World hosted on a SurfaceView via AndroidView
         AndroidView(
             factory = { ctx ->
-                GLTextureView(ctx).apply {
-                    setRenderer(renderer)
-                    glViewRef = this
+                VulkanSurfaceView(ctx).apply {
+                    onSurfaceReady = { w, h ->
+                        viewportHolder.width = w
+                        viewportHolder.height = h
+                    }
+                    onSurfaceResized = { w, h ->
+                        viewportHolder.width = w
+                        viewportHolder.height = h
+                    }
+                    vulkanViewRef = this
                 }
             },
             onRelease = { view ->
-                view.onPause()
-                if (glViewRef === view) glViewRef = null
+                view.releaseNative()
+                if (vulkanViewRef === view) vulkanViewRef = null
             },
             modifier = Modifier.fillMaxSize(),
         )
@@ -164,7 +204,6 @@ fun DioramaWorld(
         // (left zone = dynamic hidden-until-pressed floating joystick, right zone = camera orbit only,
         //  ground tap-to-walk completely disabled; tap-to-snap kept only for House Edit Placement mode).
         val latestOnMove by rememberUpdatedState(onJoystickMove)
-        val latestOnOrbit by rememberUpdatedState(onOrbitCamera)
         val latestOnTap by rememberUpdatedState(onTapWorld)
         val cutsceneActive = state.onboarding.morningCutsceneStep in setOf("walking_out", "shout", "miguel_approach") ||
             state.onboarding.phoneGiftCutsceneStep == "call_back"
@@ -185,6 +224,7 @@ fun DioramaWorld(
                     .fillMaxSize()
                     .pointerInput(Unit) {
                         detectHorizontalDragGestures { _, dragAmount ->
+                            NativeVulkan.setCamera(latestState.value.creatorYaw, dragAmount * 0.015f)
                             onRotateCreator(dragAmount * 0.015f)
                         }
                     },
@@ -196,16 +236,25 @@ fun DioramaWorld(
                     .fillMaxSize()
                     .pointerInput(Unit) {
                         detectTapGestures { offset ->
-                            val hit = renderer.screenToGround(offset.x, offset.y)
-                            if (hit != null) {
-                                latestOnTap(hit.first, hit.second)
+                            NativeVulkan.onTouch(0, offset.x, offset.y)
+                            val vw = viewportHolder.width
+                            val vh = viewportHolder.height
+                            if (vw > 0 && vh > 0) {
+                                val vp = VulkanProjection.viewProj(latestState.value, vw, vh)
+                                val hit = VulkanProjection.screenToGround(offset.x, offset.y, vp, vw, vh, 0f)
+                                if (hit != null) {
+                                    latestOnTap(hit.first, hit.second)
+                                }
                             }
                         }
                     },
             )
         } else if (playInputActive) {
             DynamicControlsOverlay(
-                onMove = latestOnMove,
+                onMove = { x, y ->
+                    NativeVulkan.setJoystick(x, y)
+                    latestOnMove(x, y)
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -669,4 +718,10 @@ private fun DynamicControlsOverlay(
     }
 }
 
+private class DioramaViewportHolder {
+    @Volatile
+    var width: Int = 0
 
+    @Volatile
+    var height: Int = 0
+}
