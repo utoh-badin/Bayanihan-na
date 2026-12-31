@@ -268,7 +268,10 @@
         if (!createUniformResources()) return false;
         if (!createPrimitiveMeshes()) return false;
         rebuildTerrain();
-        if (!createSwapchainResources()) return false;
+        // The swapchain is created by the render loop's retry path (recreateSwapchain)
+        // so transient failures (e.g. zero-sized surface right after creation) are
+        // retried instead of permanently disabling the renderer.
+        swapchainDirty.store(true);
         return true;
     }
 
