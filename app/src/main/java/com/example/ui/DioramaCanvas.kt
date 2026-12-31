@@ -170,7 +170,6 @@ fun DioramaWorld(
             } catch (_: InterruptedException) {
             }
             mainHandler.removeCallbacksAndMessages(null)
-            projectionPending.set(true.toBoolean()) // reset guard
             projectionPending.set(false)
         }
     }
