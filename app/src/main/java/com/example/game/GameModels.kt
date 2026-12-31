@@ -866,7 +866,7 @@ enum class PhoneApp {
 
 enum class PhoneCallState {
     HIDDEN,    // Starter quest not finished yet or phone not gifted
-    WAITING,   // Phone gifted, Miguel walked home, counting 2 min of free roam
+    WAITING,   // Phone gifted & visible, Miguel walked home, counting 1 min of free roam
     RINGING,   // Phone icon popped on HUD with ring pulse + call/unread badge!
     ANSWERED,  // Player answered Miguel's call (handoff to Kuya Bogart unlocked)
 }
@@ -912,6 +912,7 @@ data class PhoneState(
     val callState: PhoneCallState = PhoneCallState.HIDDEN,
     val freeRoamTimerSec: Float = 0f,
     val ringAlertVisible: Boolean = false,
+    val unlockCalloutVisible: Boolean = false,
     val isOpen: Boolean = false,
     val activeApp: PhoneApp = PhoneApp.HOME,
     val activeThreadId: ChatThreadId? = null,

@@ -96,18 +96,20 @@ import com.example.ui.theme.IslaColors
 import com.example.ui.theme.JakartaFontFamily
 
 /**
- * Side HUD phone button revealed only after the starter quest ends, Miguel walks home,
- * and ~2 minutes of free roam pass. Shows a lively ring pulse + unread/call badge!
+ * Side HUD phone button revealed immediately after Cousin Miguel hands over the new phone,
+ * with a brief "Phone unlocked" callout + subtle bounce/pulse ring, then rings after ~1 minute of free roam.
  */
 @Composable
 fun PhoneHudButton(
     callState: PhoneCallState,
     unreadCount: Int,
     ringAlertVisible: Boolean,
+    unlockCalloutVisible: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isRinging = callState == PhoneCallState.RINGING
+    val showUnlockCue = unlockCalloutVisible && !isRinging
     val transition = rememberInfiniteTransition(label = "phone_ring")
     val ringScale by transition.animateFloat(
         initialValue = 1f,
@@ -127,12 +129,104 @@ fun PhoneHudButton(
         ),
         label = "ringWiggle",
     )
+    val unlockBounceY by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = if (showUnlockCue) -5f else 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "unlockBounceY",
+    )
+    val pulseProgress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "unlockPulse",
+    )
 
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        AnimatedVisibility(
+            visible = showUnlockCue,
+            enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.85f),
+            exit = fadeOut(tween(260)) + scaleOut(targetScale = 0.88f),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .offset(y = unlockBounceY.dp * 0.4f)
+                    .clickable(onClick = onClick)
+                    .testTag("phone_unlock_callout"),
+            ) {
+                Surface(
+                    modifier = Modifier.shadow(8.dp, RoundedCornerShape(14.dp)),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .border(1.5.dp, Color(0xFF0EA5A5), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.PhoneAndroid,
+                            contentDescription = null,
+                            tint = Color(0xFF0EA5A5),
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Column {
+                            Text(
+                                text = "Phone unlocked",
+                                fontFamily = FredokaFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = IslaColors.TextPrimary,
+                                lineHeight = 12.sp,
+                            )
+                            Text(
+                                text = "Tap to open",
+                                fontFamily = JakartaFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 9.sp,
+                                color = IslaColors.Teal,
+                                lineHeight = 10.sp,
+                            )
+                        }
+                    }
+                }
+                // Crisp right-pointing triangle arrow aimed at the phone icon
+                Canvas(
+                    modifier = Modifier
+                        .size(width = 8.dp, height = 14.dp)
+                        .offset(x = (-1).dp),
+                ) {
+                    val arrow = Path().apply {
+                        moveTo(0f, 0f)
+                        lineTo(size.width, size.height * 0.5f)
+                        lineTo(0f, size.height)
+                        close()
+                    }
+                    drawPath(arrow, color = Color(0xFF0EA5A5))
+                    val inner = Path().apply {
+                        moveTo(0f, 2f)
+                        lineTo(size.width - 2f, size.height * 0.5f)
+                        lineTo(0f, size.height - 2f)
+                        close()
+                    }
+                    drawPath(inner, color = Color.White)
+                }
+            }
+        }
+
         AnimatedVisibility(
             visible = isRinging && ringAlertVisible,
             enter = fadeIn() + scaleIn(initialScale = 0.85f),
@@ -181,7 +275,24 @@ fun PhoneHudButton(
             }
         }
 
-        Box(contentAlignment = Alignment.TopEnd) {
+        Box(
+            contentAlignment = Alignment.TopEnd,
+            modifier = Modifier.offset(y = if (showUnlockCue) unlockBounceY.dp else 0.dp),
+        ) {
+            // Subtle expanding pulse ring halo when phone is newly unlocked or ringing
+            if (showUnlockCue || isRinging) {
+                val haloColor = if (isRinging) IslaColors.Gold else Color(0xFF0EA5A5)
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .scale(1.0f + pulseProgress * 0.42f)
+                        .border(
+                            width = 2.5.dp,
+                            color = haloColor.copy(alpha = (1f - pulseProgress) * 0.72f),
+                            shape = RoundedCornerShape(20.dp),
+                        ),
+                )
+            }
             Surface(
                 modifier = Modifier
                     .size(52.dp)

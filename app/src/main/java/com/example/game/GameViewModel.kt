@@ -524,12 +524,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val camX = cur.camX + (targetCamX - cur.camX) * camLerp
         val camZ = cur.camZ + (targetCamZ - cur.camZ) * camLerp
 
-        // Free-roam 2-minute phone call timer + Taniman crop growth timer
+        // Free-roam 1-minute phone call timer + Taniman crop growth timer
         var nextPhone = cur.phone
         var triggerPocketRing = false
         if (!cur.isVisitor && !inputLocked && cur.phone.gifted && cur.phone.callState == PhoneCallState.WAITING) {
             val nextTimer = cur.phone.freeRoamTimerSec + dt
-            if (nextTimer >= 120f) {
+            if (nextTimer >= 60f) {
                 triggerPocketRing = true
                 nextPhone = buildPocketRingPhoneState(nextPhone, cur.formattedTime)
             } else {
@@ -583,6 +583,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             nextState.fishing?.statusText != emitted.fishing?.statusText ||
             nextState.fishing?.actionLabel != emitted.fishing?.actionLabel ||
             nextState.phone.iconVisible != emitted.phone.iconVisible ||
+            nextState.phone.unlockCalloutVisible != emitted.phone.unlockCalloutVisible ||
             nextState.phone.callState != emitted.phone.callState ||
             npcUiChanged
         val activeUiMoving = pMoving ||
@@ -1899,7 +1900,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var triggerPocketRing = false
         if (!cur.isVisitor && !inputLocked && cur.phone.gifted && cur.phone.callState == PhoneCallState.WAITING) {
             val nextTimer = cur.phone.freeRoamTimerSec + dt
-            if (nextTimer >= 120f) {
+            if (nextTimer >= 60f) {
                 triggerPocketRing = true
                 nextPhone = buildPocketRingPhoneState(nextPhone, cur.formattedTime)
             } else {
@@ -3383,10 +3384,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 ),
                 phone = it.phone.copy(
                     gifted = true,
-                    iconVisible = false, // Hidden during free roam until the 2-minute pocket ring!
+                    iconVisible = true,
                     callState = PhoneCallState.WAITING,
                     freeRoamTimerSec = 0f,
                     ringAlertVisible = false,
+                    unlockCalloutVisible = true,
                     threads = initialThreads,
                     unlockedMemories = it.phone.unlockedMemories + setOf("arrival", "bahay_ni_pinsan", "chapter1"),
                 ),
@@ -3394,6 +3396,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         showToast("May bagong Isla Phone ka na! Ikot ka muna.")
         persist()
+        viewModelScope.launch {
+            delay(3200)
+            if (liveRenderState.phone.unlockCalloutVisible) {
+                emitState { it.copy(phone = it.phone.copy(unlockCalloutVisible = false)) }
+            }
+        }
     }
 
     private fun buildBaseChatThreads(timeLabel: String, phone: PhoneState): List<ChatThread> {
@@ -3511,8 +3519,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val updated = phone.copy(
             iconVisible = true,
             callState = PhoneCallState.RINGING,
-            freeRoamTimerSec = 120f,
+            freeRoamTimerSec = 60f,
             ringAlertVisible = true,
+            unlockCalloutVisible = false,
         )
         val threads = buildBaseChatThreads(timeLabel, updated)
         return updated.copy(threads = threads)
@@ -3555,6 +3564,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 phone = it.phone.copy(
                     isOpen = true,
                     ringAlertVisible = false,
+                    unlockCalloutVisible = false,
                     activeApp = targetApp,
                     activeThreadId = targetThread,
                     threads = if (it.phone.threads.isEmpty()) buildBaseChatThreads(it.formattedTime, it.phone) else it.phone.threads,

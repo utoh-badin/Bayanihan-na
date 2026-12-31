@@ -298,6 +298,7 @@ private fun IslaBayanihanApp(
                         callState = state.phone.callState,
                         unreadCount = state.phone.totalUnread,
                         ringAlertVisible = state.phone.ringAlertVisible,
+                        unlockCalloutVisible = state.phone.unlockCalloutVisible,
                         onClick = { viewModel.openPhone() },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -364,6 +365,7 @@ private fun IslaBayanihanApp(
                             callState = state.phone.callState,
                             unreadCount = state.phone.totalUnread,
                             ringAlertVisible = state.phone.ringAlertVisible,
+                            unlockCalloutVisible = state.phone.unlockCalloutVisible,
                             onClick = { viewModel.openPhone() },
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
@@ -518,6 +520,7 @@ private fun IslaBayanihanApp(
                             callState = state.phone.callState,
                             unreadCount = state.phone.totalUnread,
                             ringAlertVisible = state.phone.ringAlertVisible,
+                            unlockCalloutVisible = state.phone.unlockCalloutVisible,
                             onClick = { viewModel.openPhone() },
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
