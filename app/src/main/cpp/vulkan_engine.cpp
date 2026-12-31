@@ -778,6 +778,7 @@ struct VulkanEngine::Impl {
     int boundMesh = -1;
     int drawCallsThisFrame = 0;
     bool frameInFlight = false;
+    bool loggedFirstPresent = false;
 
 
     // Method implementations are textually included inside this class body.

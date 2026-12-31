@@ -42,6 +42,8 @@ class VulkanSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
     }
 
     fun releaseNative() {
+        // Ensure the render thread is joined even if surfaceDestroyed never fires.
+        NativeVulkan.surfaceDestroyed()
         onSurfaceReady = null
         onSurfaceResized = null
         onSurfaceDestroyedCallback = null

@@ -18,8 +18,10 @@ function(isla_compile_shader src_name spv_name)
     if(NOT EXISTS "${src}")
         message(FATAL_ERROR "embed_shaders: missing shader source ${src}")
     endif()
+    # SPIR-V 1.0 (vulkan1.0 target) is accepted by both Vulkan 1.0 and 1.1 drivers;
+    # the shaders use no 1.1-only features, so this maximizes MediaTek/Mali compatibility.
     execute_process(
-        COMMAND "${GLSLC}" --target-env=vulkan1.1 -O "${src}" -o "${spv}"
+        COMMAND "${GLSLC}" --target-env=vulkan1.0 -O "${src}" -o "${spv}"
         RESULT_VARIABLE res
         OUTPUT_VARIABLE out_txt
         ERROR_VARIABLE err_txt

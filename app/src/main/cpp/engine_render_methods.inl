@@ -56,11 +56,6 @@
                 parseFrame(pendingFrame, frame);
             }
         }
-        if (terrainDirty) {
-            rebuildTerrain();
-            terrainDirty = false;
-        }
-
         // Bounded waits keep stop() responsive if the surface goes away mid-frame.
         if (frameInFlight) {
             VkResult fenceRes = vkWaitForFences(device, 1, &inFlightFence, VK_TRUE, 1000000000ULL);
@@ -70,6 +65,13 @@
                 return;
             }
             frameInFlight = false;
+        }
+
+        // The previous frame's fence has signaled, so nothing on the GPU still reads the
+        // terrain vertex buffer and it is safe to destroy/re-upload it.
+        if (terrainDirty) {
+            rebuildTerrain();
+            terrainDirty = false;
         }
 
         uint32_t imageIndex = 0;
@@ -92,7 +94,13 @@
         vkResetFences(device, 1, &inFlightFence);
 
         updateUbo();
-        recordCommands(imageIndex);
+        if (!recordCommands(imageIndex)) {
+            // Recreate swapchain + sync objects on the next iteration so the acquired
+            // image and the pending imageAvailable signal are not reused in a bad state.
+            swapchainDirty.store(true);
+            std::this_thread::sleep_for(std::chrono::milliseconds(4));
+            return;
+        }
 
         VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         VkSubmitInfo si{};
@@ -124,6 +132,12 @@
         if (presentResult == VK_ERROR_OUT_OF_DATE_KHR || presentResult == VK_SUBOPTIMAL_KHR ||
             presentResult == VK_ERROR_SURFACE_LOST_KHR || acq == VK_SUBOPTIMAL_KHR) {
             swapchainDirty.store(true);
+        } else if (presentResult != VK_SUCCESS) {
+            LOGW("vkQueuePresentKHR failed (%d)", (int)presentResult);
+            swapchainDirty.store(true);
+        } else if (!loggedFirstPresent) {
+            loggedFirstPresent = true;
+            LOGI("First frame presented (image %u, phase %d, drawCalls %d)", imageIndex, frame.phase, drawCallsThisFrame);
         }
     }
 
@@ -165,13 +179,21 @@
         std::memcpy(uboMapped, &ubo, sizeof(ubo));
     }
 
-    void recordCommands(uint32_t imageIndex) {
+    bool recordCommands(uint32_t imageIndex) {
         VkCommandBuffer cmd = commandBuffer;
-        vkResetCommandBuffer(cmd, 0);
+        VkResult resetRes = vkResetCommandBuffer(cmd, 0);
+        if (resetRes != VK_SUCCESS) {
+            LOGW("vkResetCommandBuffer failed (%d)", (int)resetRes);
+            return false;
+        }
         VkCommandBufferBeginInfo bi{};
         bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        vkBeginCommandBuffer(cmd, &bi);
+        VkResult beginRes = vkBeginCommandBuffer(cmd, &bi);
+        if (beginRes != VK_SUCCESS) {
+            LOGW("vkBeginCommandBuffer failed (%d)", (int)beginRes);
+            return false;
+        }
 
         VkClearValue clears[2];
         clears[0].color.float32[0] = frame.sky[0];
@@ -236,7 +258,12 @@
         metricDrawCalls.store((float)drawCallsThisFrame);
 
         vkCmdEndRenderPass(cmd);
-        vkEndCommandBuffer(cmd);
+        VkResult endRes = vkEndCommandBuffer(cmd);
+        if (endRes != VK_SUCCESS) {
+            LOGW("vkEndCommandBuffer failed (%d)", (int)endRes);
+            return false;
+        }
+        return true;
     }
 
     // -----------------------------------------------------------------------

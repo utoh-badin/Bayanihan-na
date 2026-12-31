@@ -162,8 +162,18 @@
         ici.enabledExtensionCount = 2;
         ici.ppEnabledExtensionNames = instExts;
         if (vkCreateInstance(&ici, nullptr, &instance) != VK_SUCCESS) {
-            LOGE("vkCreateInstance failed");
-            return false;
+            if (appInfo.apiVersion != VK_API_VERSION_1_0) {
+                // Vulkan 1.0-only drivers (older MediaTek/Mali stacks) reject a 1.1 app info.
+                LOGW("vkCreateInstance(Vulkan 1.1) failed; retrying with Vulkan 1.0");
+                appInfo.apiVersion = VK_API_VERSION_1_0;
+                if (vkCreateInstance(&ici, nullptr, &instance) != VK_SUCCESS) {
+                    LOGE("vkCreateInstance failed");
+                    return false;
+                }
+            } else {
+                LOGE("vkCreateInstance failed");
+                return false;
+            }
         }
         LOGI("Vulkan instance created (api %u.%u)", VK_VERSION_MAJOR(appInfo.apiVersion), VK_VERSION_MINOR(appInfo.apiVersion));
 
@@ -233,9 +243,13 @@
         }
         vkGetDeviceQueue(device, queueFamily, 0, &queue);
 
-        // Command pool + persistent command buffer
+        // Command pool + persistent command buffer.
+        // RESET_COMMAND_BUFFER_BIT is required because recordCommands() resets the
+        // single command buffer every frame; Mali/Adreno drivers reject the reset
+        // (leaving the buffer unresettable and the swapchain black) without it.
         VkCommandPoolCreateInfo cpci{};
         cpci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+        cpci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
         cpci.queueFamilyIndex = queueFamily;
         if (vkCreateCommandPool(device, &cpci, nullptr, &commandPool) != VK_SUCCESS) {
             LOGE("vkCreateCommandPool failed");
