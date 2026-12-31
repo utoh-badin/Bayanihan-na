@@ -85,7 +85,7 @@ class VulkanSceneMapper {
         out[i++] = house.tier.toFloat()
         out[i++] = house.obbHalfW
         out[i++] = house.obbHalfD
-        out[i++] = house.pozteStyle.ordinal.toFloat()
+        out[i++] = house.posteStyle.ordinal.toFloat()
         out[i++] = if (house.editMode) 1f else 0f
         val sky = skyFor(state)
         i = putRgb(out, i, state.theme.grassColor)
